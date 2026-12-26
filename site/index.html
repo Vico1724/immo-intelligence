@@ -14,14 +14,25 @@ iframe{border:0;width:100%;height:calc(100vh - 44px);height:calc(100dvh - 44px);
 main{position:relative;top:auto;left:auto;transform:none;margin:clamp(24px,12vh,140px) auto}
 #usefile{display:block;color:#086451;background:none;padding:10px 0 0;margin:6px auto 0;font-size:14px}
 #key{font-size:16px}#hint{font-size:15px}#go:disabled{opacity:.7}
+
+#setup{padding:14px;background:#f0f6f3;border-radius:12px;margin:12px 0 18px;font-size:14px;line-height:1.45}
+#setup label{display:block;color:#154338;font-weight:600;margin:0 0 6px}
+#setup input{width:100%;margin:0;padding:11px;min-width:0;box-sizing:border-box;font-size:16px}
+#setup small{display:block;margin-top:8px;font-size:13px;color:#405b52}
+#go{min-height:48px}
 </style></head>
 <body>
 <main id="box"><svg width="50" height="50" viewBox="0 0 50 50" fill="none" aria-hidden="true"><rect width="50" height="50" rx="15" fill="#086451"/><path d="M11 23L25 11L39 23M15 21V37H22V28H28V37H35V21" stroke="#fff" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round"/></svg>
 <h1>Immo Intelligence</h1>
 <p id="hint">Saisis ton mot de passe pour consulter tes annonces.</p>
 <form id="gate">
+<div id="setup" hidden>
+<label for="activation">Lien d’activation privé</label>
+<input id="activation" type="password" placeholder="Colle le lien complet" autocomplete="off" autocapitalize="off" spellcheck="false">
+<small>Copie le lien reçu dans le chat, ou utilise le fichier de secours ci-dessous.</small>
+</div>
 <label for="key">Mot de passe</label>
-<input id="key" type="password" placeholder="Ton mot de passe" autocomplete="current-password" maxlength="256" required spellcheck="false">
+<input id="key" type="password" placeholder="Ton mot de passe" autocomplete="current-password" autocapitalize="off" autocorrect="off" maxlength="256" required spellcheck="false">
 <label><input type="checkbox" id="keep">Se souvenir de moi sur cet appareil</label>
 <button id="go">Ouvrir mes annonces</button>
 <output id="message" aria-live="polite"></output>
@@ -41,8 +52,15 @@ const bytes=s=>Uint8Array.from(atob(s.replaceAll('-','+').replaceAll('_','/')),x
 const enc=new TextEncoder()
 const priv=location.hash.match(/^#p=([A-Za-z0-9_-]{102})$/)?.[1]
 let ticket=priv||getStore(ticketId)
-if(priv)history.replaceState(null,'',location.pathname+location.search)
-if(!ticket)$('hint').textContent='Sur un nouvel appareil, ouvre d’abord ton lien privé. Tu pourras ensuite utiliser ton mot de passe ici.'
+function saveTicket(){
+ if(!ticket)return
+ setStore(ticketId,ticket)
+ if(getStore(ticketId)===ticket && location.hash.startsWith('#p='))history.replaceState(null,'',location.pathname+location.search)
+}
+if(priv&&!getStore(ticketId))saveTicket()
+$('setup').hidden=!!ticket
+if(priv)$('hint').textContent='Lien privé reconnu. Entre ton mot de passe.'
+if(!ticket)$('hint').textContent='Première visite sur cet appareil. Ouvre ton lien privé ou colle-le ici.'
 async function openKey(password){
  if(!ticket)throw Error('missing')
  const data=bytes(ticket)
@@ -113,7 +131,7 @@ async function update(force=false){
   $('bar').hidden=$('app').hidden=false
   document.body.className='open'
   if(!revision){
-   if(byPassword)setStore(ticketId,ticket)
+   if(byPassword){saveTicket();$('activation').value='';$('setup').hidden=true}
    await remember($('keep').checked?k:null)
   }
   $('key').value='';revision=id;dirty=false
@@ -130,11 +148,16 @@ $('gate').onsubmit=async e=>{
  $('go').disabled=true
  $('message').textContent='Vérification…'
  try{
-  secret=await openKey($('key').value)
+  if(!$('setup').hidden){
+   const code=$('activation').value.trim().match(/(?:#p=|^)([A-Za-z0-9_-]{102})$/)
+   if(!code)throw Error('missing')
+   ticket=code[1]
+  }
+  secret=await openKey($('key').value.trim())
   byPassword=true
   await update(true)
  }catch(err){
-  $('message').textContent=err.message==='missing'?'Ouvre ton lien privé sur cet appareil.':err.name==='OperationError'?'Mot de passe incorrect.':'Ouverture impossible. Utilise un navigateur récent en HTTPS.'
+  $('message').textContent=err.message==='missing'?'Lien incomplet. Copie l’adresse entière depuis le chat, y compris la partie après #p=.':err.name==='OperationError'?'Mot de passe incorrect. Vérifie la majuscule et le lien privé.':'Ouverture impossible. Utilise un navigateur récent en HTTPS.'
  }finally{$('go').disabled=false}
 }
 $('usefile').onclick=()=>$('rescue').click()
