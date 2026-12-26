@@ -1,0 +1,97 @@
+name: Immo Intelligence
+on:
+  schedule:
+    - cron: '30 8 * * *'
+      timezone: Europe/Paris
+  workflow_dispatch:
+    inputs:
+      refresh:
+        description: Rechercher de nouvelles annonces
+        required: true
+        type: boolean
+        default: true
+  push:
+    branches: [main]
+permissions: {}
+concurrency:
+  group: immo-pages
+  cancel-in-progress: false
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Installation initiale du catalogue chiffré
+        if: hashFiles('immo-v3.zip') != ''
+        run: |
+          unzip -oq immo-v3.zip
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git rm immo-v3.zip
+          git add .gitignore README.md *.py requirements.txt reading.css work/check.js site
+          git commit -m "Installer la V3 et ses données chiffrées"
+          git push origin HEAD:main
+      - name: Déterminer le mode
+        id: mode
+        env:
+          REFRESH: ${{ github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.refresh) }}
+        run: echo "refresh=$REFRESH" >> "$GITHUB_OUTPUT"
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        if: steps.mode.outputs.refresh == 'true'
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        if: steps.mode.outputs.refresh == 'true'
+        with:
+          node-version: '24'
+      - name: Préparer les dépendances
+        if: steps.mode.outputs.refresh == 'true'
+        run: 'python3 -m pip install --only-binary=:all: -r requirements.txt'
+      - name: Ouvrir la dernière version
+        if: steps.mode.outputs.refresh == 'true'
+        env:
+          IMMO_KEY: ${{ secrets.IMMO_KEY }}
+        run: python3 vault.py restore
+      - name: Lire les nouvelles offres
+        if: steps.mode.outputs.refresh == 'true'
+        env:
+          IMMO_MAIL: ${{ secrets.IMMO_MAIL }}
+          IMMO_MAIL_PASSWORD: ${{ secrets.IMMO_MAIL_PASSWORD }}
+        run: python3 collect.py
+      - name: Actualiser les fiches et contrôler le rendu
+        if: steps.mode.outputs.refresh == 'true'
+        run: python3 refresh.py
+      - name: Contrôler et chiffrer
+        if: steps.mode.outputs.refresh == 'true'
+        env:
+          IMMO_KEY: ${{ secrets.IMMO_KEY }}
+        run: python3 vault.py save
+      - name: Enregistrer uniquement les données chiffrées
+        if: steps.mode.outputs.refresh == 'true'
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -- site/*.bin site/version.txt
+          git commit -m "Catalogue du $(TZ=Europe/Paris date +%F)"
+          git push origin HEAD:main
+      - name: Préparer la page publique
+        uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
+        with:
+          path: site
+  deploy:
+    needs: publish
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Publier le site
+        id: deployment
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
