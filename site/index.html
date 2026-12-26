@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="fr"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="robots" content="noindex,nofollow,noarchive"><meta name="referrer" content="no-referrer">
+<meta name="theme-color" content="#f5f7f4"><title>Immo Intelligence</title>
+<style>
+*{box-sizing:border-box}body{margin:0;color:#142e2a;background:#f5f7f4;font:16px/1.45 system-ui,sans-serif}
+main{width:min(440px,92vw);position:absolute;top:48%;left:50%;transform:translate(-50%,-50%);background:#fff;border:1px solid #dfe7df;padding:clamp(20px,5vw,36px);border-radius:24px;box-shadow:0 12px 50px #193a2810}
+h1{font-size:clamp(25px,6vw,32px);letter-spacing:-.05em;line-height:1.15;margin:24px 0 8px}p{color:#536561;margin:8px 0 24px}button,input{font:inherit}button{background:#086451;color:white;border:0;border-radius:12px;padding:13px;font-weight:600;cursor:pointer}form button{width:100%}input[type=password]{width:100%;margin:7px 0 14px;padding:12px;border:1px solid #acbfb7;border-radius:10px}
+label{display:block;font-weight:600;font-size:15px}label:last-of-type{display:flex;align-items:center;font-size:14px;font-weight:400;gap:6px;margin-bottom:20px}input[type=checkbox]{accent-color:#086451;width:18px;height:18px}output{display:block;font-size:14px;margin-top:12px}output:empty{display:none}
+#bar{display:flex;align-items:center;justify-content:space-between;padding:5px 12px;gap:5px;color:#0c5949;font-size:12px;height:44px;background:#e6f2ec}#bar button{font-size:12px;white-space:nowrap;padding:7px 9px}#lock{color:#165e4c;background:transparent}#info{margin-right:auto;line-height:1.15}
+iframe{border:0;width:100%;height:calc(100vh - 44px);height:calc(100dvh - 44px);display:block;background:white}body.open{overflow:hidden} [hidden]{display:none!important}
+</style></head>
+<body>
+<main id="box"><svg width="50" height="50" viewBox="0 0 50 50" fill="none" aria-hidden="true"><rect width="50" height="50" rx="15" fill="#086451"/><path d="M11 23L25 11L39 23M15 21V37H22V28H28V37H35V21" stroke="#fff" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round"/></svg>
+<h1>Immo Intelligence</h1><p>Ton catalogue est chiffré. Utilise la clé de ton dossier d’installation pour l’ouvrir.</p>
+<form id="gate"><label for="key">Clé d’accès</label><input id="key" type="password" placeholder="Colle ta clé" required autocomplete="off" spellcheck="false">
+<label><input type="checkbox" id="keep">Mémoriser sur cet appareil personnel</label>
+<button id="go">Ouvrir mes annonces</button><output id="message" aria-live="polite"></output></form></main>
+<div id="bar" hidden><span id="info" role="status"></span><button id="now">Actualiser</button><button id="lock">Verrouiller</button></div>
+<iframe hidden title="Mes annonces" id="app" referrerpolicy="no-referrer"></iframe>
+<script>
+const $=id=>document.getElementById(id), storage='immo-key:'+location.pathname
+let secret,revision,busy=false,dirty=false,stamp=''
+function remember(v){try{if(v)localStorage.setItem(storage,v);else localStorage.removeItem(storage)}catch{}}
+async function fetchFile(path){
+ const r=await fetch(path,{cache:'no-store',credentials:'omit'})
+ if(!r.ok)throw Error('network')
+ return r
+}
+async function unpack(name,id,k){
+ const raw=await (await fetchFile(name)).arrayBuffer()
+ const hash=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',raw)),n=>n.toString(16).padStart(2,'0')).join('')
+ if(hash!==id)throw Error('version')
+ const b=await crypto.subtle.decrypt({name:'AES-GCM',iv:raw.slice(0,12)},k,raw.slice(12))
+ return new Response(new Blob([b]).stream().pipeThrough(new DecompressionStream('gzip'))).json()
+}
+async function update(force=false){
+ if(!secret||busy)return
+ busy=true
+ $('now').disabled=$('go').disabled=true
+ const k=secret
+ try{
+  $('message').textContent='Ouverture du catalogue…'
+  const id=(await (await fetchFile('version.txt?t='+Date.now())).text()).trim()
+  if(!/^[a-f0-9]{64}$/.test(id))throw Error('version')
+  if(id===revision){$('info').textContent=stamp;return}
+  if(!force&&revision&&(dirty||$('app').contentWindow.scrollY>80||document.hidden)){
+   $('info').textContent='Nouvelles données disponibles'
+   return
+  }
+  const doc=await unpack('app.bin?v='+id,id,k)
+  const images={}
+  for(let i=0;i<doc.packs.length;i+=6){
+   for(const p of await Promise.all(doc.packs.slice(i,i+6).map(h=>unpack(h+'.bin',h,k))))Object.assign(images,p)
+  }
+  if(k!==secret)return
+  const html=doc.html.replace(/@@PHOTO([a-f0-9]{64})@@/g,(_,h)=>{if(!images[h])throw Error('photo');return images[h]})
+  if(revision&&!force&&dirty){$('info').textContent='Nouvelles données disponibles';return}
+  const dt=html.match(/<time datetime="([^"]+)">([^<]+)/)
+  stamp='Catalogue du '+dt[2]
+  $('info').textContent=stamp
+  $('app').onload=()=>{const d=$('app').contentDocument;for(const e of ['input','change','click'])d.addEventListener(e,()=>dirty=true,true)}
+  $('app').srcdoc=html
+  $('box').hidden=true
+  $('bar').hidden=$('app').hidden=false
+  document.body.className='open'
+  if(!revision)remember($('keep').checked?$('key').value.trim():'')
+  $('key').value='';revision=id;dirty=false
+ }catch(e){
+  if(!revision){
+   $('message').textContent=e.name==='OperationError'?'Clé refusée ou fichier endommagé.':'Ouverture impossible. Vérifie le réseau et utilise un navigateur récent.'
+   secret=null
+  }else $('info').textContent='Échec réseau · '+stamp
+ }finally{busy=false;$('go').disabled=$('now').disabled=false}
+}
+$('gate').onsubmit=async e=>{
+ e.preventDefault()
+ try{
+  const v=$('key').value.trim()
+  if(!/^[A-Za-z0-9_-]{43}$/.test(v))throw Error()
+  secret=await crypto.subtle.importKey('raw',Uint8Array.from(atob(v.replaceAll('-','+').replaceAll('_','/')+'='),c=>c.charCodeAt(0)),'AES-GCM',false,['decrypt'])
+  await update(true)
+ }catch{$('message').textContent='Vérifie les 43 caractères de la clé et la connexion HTTPS.'}
+}
+$('lock').onclick=()=>{remember('');location.reload()}
+$('now').onclick=()=>update(true)
+document.addEventListener('visibilitychange',()=>{if(!document.hidden&&revision)update()})
+setInterval(()=>{if(!document.hidden&&revision)update()},600000)
+try{const v=localStorage.getItem(storage);if(v){$('key').value=v;$('keep').checked=true;$('gate').requestSubmit()}}catch{}
+</script></body></html>
