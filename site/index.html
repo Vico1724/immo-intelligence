@@ -172,12 +172,137 @@ async function update(force=false){
  }
  for(const e of ['input','change','click'])d.addEventListener(e,()=>dirty=true,true)}
   $('app').srcdoc=html.replace(/#086451/gi,'#065ec3')
+ .replace('<html lang="fr">','<html lang="fr" data-ii-mode="'+(shared?'shared':'private')+'">')
+ .replace('</head>','<script src="profile.js?v=31"><\/script></head>')
+ .replace("localStorage.getItem(","localStorage.getItem((window.searchPrefs?.scope||'')+")
+ .replace("localStorage.setItem(","localStorage.setItem((window.searchPrefs?.scope||'')+")
+ .replace("Object.keys(localStorage)","Object.keys(localStorage).filter(k=>k.startsWith(window.searchPrefs?.scope||'')).map(k=>k.slice((window.searchPrefs?.scope||'').length))")
+ .replace("if(!first&&added>0)current.checked=true",`if(!first&&added>0)current.checked=true
+ setupProfile()
+ function setupProfile(){
+ const prefs=window.searchPrefs
+ if(!prefs)return
+ const p=prefs.data
+ const favMode=find('#iifavonly')
+ const favLabel=find('label[for=iifavonly]')
+ const expand=document.createElement('button')
+ expand.id='moreStars';expand.type='button';expand.hidden=true
+ find('.summary').after(expand)
+ expand.onclick=()=>{feed.classList.toggle('allStars');apply()}
+ feed.addEventListener('input',ev=>{if(ev.target!==order)feed.classList.remove('allStars')},true)
+ feed.addEventListener('reset',()=>feed.classList.remove('allStars'))
+ const capFields=['iimax','capMin','iimin','iilots','iiquery','allowMargin']
+ const fixed=modes.filter(m=>m!==current&&m!==favMode&&m.name!=='period')
+ const slot='ii:personalFilters'
+ function capture(){
+  const fields={}
+  for(const k of capFields){const el=find('#'+k);fields[k]=el.type==='checkbox'?el.checked:el.value}
+  const keys=fixed.filter(m=>m.checked&&!m.defaultChecked).map(m=>{
+   const label=find('label[for="'+m.id+'"]')
+   return [m.id,['site','town'].includes(m.name)?label?.textContent:'']
+  })
+  lsSet(slot,{fields,keys})
+ }
+ const saved=lsGet(slot)
+ if(saved?.fields){
+  for(const k of capFields){
+   const el=find('#'+k)
+   if(el.type==='checkbox')el.checked=!!saved.fields[k];else el.value=saved.fields[k]||''
+  }
+  for(const [key,txt] of saved.keys||[]){
+   const el=fixed.find(m=>m.id===key)
+   if(!el)continue
+   const dest=txt?fixed.find(m=>m.name===el.name&&find('label[for="'+m.id+'"]')?.textContent===txt):el
+   if(dest)dest.checked=true
+  }
+  if((saved.keys?.length||Object.values(saved.fields).some(Boolean)||p.min)&&current.checked)current.checked=false
+ }
+ for(const r of rows){
+  const summary=r.node.querySelector('.scorebox summary')
+  const detail=summary.nextElementSibling
+  const pairs=[...detail.textContent.matchAll(/(\\d+)\\/(\\d+)/g)]
+  r.shares=pairs.map(m=>Number(m[1])/Number(m[2]))
+  r.base=summary.querySelector('strong').textContent
+  r.myScore=summary.querySelector('strong')
+  r.note=document.createElement('p')
+  detail.before(r.note)
+  r.stamp=r.node.querySelector('.rank')
+  r.ask=r.l.price
+ }
+ function recalc(){
+  for(const r of rows){
+   const pts=prefs.contributions(r.shares)
+   r.personal=pts.reduce((a,b)=>a+b,0)
+   r.myScore.textContent=r.personal+' %'
+   r.myScore.title='Correspondance personnelle'
+   r.note.textContent='Mes points · '+['Budget','Copro','Parking','Extérieur','Trajet','Logement'].map((l,i)=>p.weights[i]?l+' '+pts[i]:null).filter(Boolean).join(' · ')+' · ABNM de référence '+r.base
+  }
+ }
+ function reorder(){
+  const metrics=r=>({score:r.personal,price:r.ask,area:r.l.surface||null,latest:r.l.firstSeen,date:-r.index})
+  const sorted=[...rows].sort((a,b)=>prefs.compare(metrics(a),metrics(b))||a.index-b.index)
+  if(p.sort==='date'&&p.dir===-1&&!grid.dataset.moved)return
+  grid.dataset.moved='1'
+  const fragment=document.createDocumentFragment()
+  for(const r of sorted){
+   if(r.stamp)r.stamp.textContent=p.sort==='date'&&p.dir===-1?'N° '+r.l.rankPick:'Sélection'
+   fragment.appendChild(r.node)
+  }
+  grid.insertBefore(fragment,find('.none'))
+ }
+ const minEl=find('#personalMin')
+ minEl.value=p.min||''
+ let preview=p.weights
+ const syncOrder=prefs.mount({
+  select:order,min:()=>p.min,
+  setMin:v=>{minEl.value=v||'';current.checked=false},
+  changed:()=>{if(preview!==p.weights){recalc();preview=p.weights}reorder();apply();capture()},
+  switchUser:()=>{const f=window.frameElement;f.srcdoc=f.srcdoc}
+ })
+ const customApply=()=>{
+  const counts=rows.filter(r=>r.node.classList.contains('favonly')).length
+  favLabel.textContent='Favoris'+(counts?' · '+counts:'')
+ }
+ feed.addEventListener('change',ev=>{
+  if(ev.target===favMode&&!favMode.checked)feed.classList.remove('allStars')
+  if(ev.target===favMode&&favMode.checked){
+   current.checked=false
+   find('#iiall').checked=true
+  }
+  if(ev.target!==favMode&&ev.target!==current&&ev.target.name!=='period')capture()
+  if(ev.target===favMode)apply()
+ })
+ for(const k of capFields) find('#'+k).addEventListener('input',capture)
+ minEl.addEventListener('input',()=>{
+  p.min=Math.max(0,Math.min(100,+minEl.value||0))
+  if(+minEl.value!==p.min)minEl.value=p.min
+  prefs.save();apply()
+ })
+ feed.addEventListener('reset',()=>setTimeout(()=>{
+  p.min=0;minEl.value='';prefs.save();syncOrder();capture();reorder();apply()
+ },2))
+ recalc();reorder();customApply()
+
+
+ }`)
+ .replace("if(e.target===order)sort()", "if(e.target===order)return")
+ .replace("x.fav=!x.fav;saveSt(r.l.id);apply()", "x.fav=!x.fav;saveSt(r.l.id);apply();window.searchPrefs?.notice(x.fav?'Ajouté aux favoris':'Retiré des favoris')")
+ .replace("find('#feedTotal').textContent=count",`find('#feedTotal').textContent=count
+  const stars=rows.filter(r=>r.node.classList.contains('favonly')).length
+  find('label[for=iifavonly]').textContent='Favoris'+(stars?' · '+stars:'')
+  const more=find('#moreStars')
+  if(more){
+   more.hidden=!find('#iifavonly').checked||(!feed.classList.contains('allStars')&&stars===n)
+   more.textContent=feed.classList.contains('allStars')?'Réappliquer mes filtres':'Voir tous mes favoris ('+stars+')'
+  }`)
+ .replace('<h3>Copropriété</h3>',`<div class="fields jsopt"><input type="number" id="personalMin" aria-label="Correspondance minimum" inputmode="numeric" min="0" max="100" placeholder="Correspondance min. (%)"></div><h3>Copropriété</h3>`)
+ .replace('const size=Number(r.node.querySelector', 'const size=r.knownLots??=Number(r.node.querySelector')
  .replace('const hit=(!min||',`const over=max>0&&r.l.price>max
    const permit=!!find("#allowMargin")?.checked
-   const hit=(!Number(find("#capMin")?.value)||r.l.price>=Number(find("#capMin").value))&&(!min||`)
+   const hit=feed.classList.contains('allStars')&&find('#iifavonly').checked?r.node.classList.contains('favonly'):(!(Number(find('#personalMin')?.value)>0)||r.personal>=Number(find('#personalMin').value))&&(!Number(find("#capMin")?.value)||r.l.price>=Number(find("#capMin").value))&&(!min||`)
  .replace('(!(max>0)||r.l.price<=max)','(!over||(permit&&r.l.price*9<=max*10))')
  .replace('r.node.hidden=!hit',`r.node.hidden=!hit
-   r.node.style.order=over?1:0
+   r.node.style.order=over&&order.value==='date'?1:0
    let note=r.node.querySelector('.askLess')
    if(over&&hit){
     if(!note){note=document.createElement('div');note.className='askLess';r.node.querySelector('.moneyline').after(note)}
@@ -214,7 +339,7 @@ async function update(force=false){
  #reading .focus label,#reading .period label{margin:0;border:0;background:transparent;font-size:14px;padding:0 6px;min-height:36px;border-radius:10px}
  #reading .mode:checked~.focus label,#reading .mode:checked~.period label{box-shadow:none}
  #reading .bar2{margin-top:9px;justify-content:flex-start;gap:8px}
- #reading .quick{gap:8px}
+ #reading .quick{gap:6px}#reading #personalMin{width:100%}#reading .bar2{flex-wrap:wrap}#reading .quick label[for=iifavonly]{padding-inline:9px}
  #reading .quick label,#reading #refine summary{border:1px solid #d6dfeb;border-radius:24px;padding:0 14px;font-size:14px}
  #reading #refine[open]{width:auto}
  #reading #refine[open] .refinner{position:fixed;inset:auto 0 0;margin:auto;max-height:92dvh;max-width:560px;z-index:2000;overflow:auto;overscroll-behavior:contain;box-shadow:0 0 0 200vmax #0f172a66;border:0;border-radius:23px 23px 0 0;padding-top:0}
@@ -229,8 +354,11 @@ async function update(force=false){
  #reading .askLess{font-size:14px;color:#0756ae;font-weight:600;margin:6px 0 0}
  #reading #iiquery{width:100%}#reading .fields+.fields{margin-top:10px}#reading .end{bottom:-16px;margin-inline:-4px;padding:12px 4px max(16px,env(safe-area-inset-bottom));border-top:1px solid var(--line);z-index:3}
  #reading .end button{min-height:45px}
- #reading .summary{min-height:37px;margin:5px 0;font-size:15px;color:var(--ink);font-weight:620}
- #reading .summary select{font-size:14px;color:var(--mut);max-width:60%}
+ #reading .summary{min-height:44px;margin:5px 0;font-size:15px;color:var(--ink);font-weight:620}
+ #reading.allStars .results article.favonly{display:block!important}
+ #reading #moreStars{padding:0 12px;border-radius:20px;margin-block:0 12px;background:#eff5fe;color:#075dbd}
+ #reading article{content-visibility:auto;contain-intrinsic-size:auto 565px}
+ #reading .summary .ptools{margin-left:auto} #reading .summary select{font-size:14px;color:var(--mut);max-width:60%}
  #reading article{border:none;box-shadow:none;border-radius:0}
  #reading .results{gap:30px 24px}
  #reading .heroimg{border-radius:17px;overflow:hidden;background:var(--soft)}
@@ -241,7 +369,7 @@ async function update(force=false){
  #reading .moneyline small{font-size:15px}
  #reading .scorebox summary{background:#eef5ff;color:#075bac;border-radius:12px;min-height:44px}
  #reading .abM .scorebox summary{background:#f1f3f7;color:#526174}
- #reading .scorebox summary strong{font-size:17px}
+ #reading .scorebox summary strong{font-size:17px} #reading .scorebox summary strong:before{content:'Profil · ';font-size:12px;font-weight:550}
  #reading .cash{color:var(--mut);font-size:14px}
  #reading .cash br{display:none}
  #reading .cash b{font-weight:550;display:block}
