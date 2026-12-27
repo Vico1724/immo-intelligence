@@ -20,6 +20,14 @@ main{position:relative;top:auto;left:auto;transform:none;margin:clamp(24px,12vh,
 #setup input{width:100%;margin:0;padding:11px;min-width:0;box-sizing:border-box;font-size:16px}
 #setup small{display:block;margin-top:8px;font-size:13px;color:#405b52}
 #go{min-height:48px}
+body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;background:#f4f7fb;color:#142036}
+#bar{background:white;border-bottom:1px solid #e3e7ed;color:#516174;padding:0 12px}
+#bar button,#usefile{color:#065ec3;background:transparent;min-height:43px;padding:0 6px;font-size:13px;font-weight:550}
+#bar #lock{color:#526071}main{box-shadow:0 8px 40px #162b450c;border:1px solid #dee5ee}
+#setup{background:#f1f5fa}#setup label,#setup small{color:#34445c}
+#go{background:#065ec3}input[type=checkbox]{accent-color:#065ec3}
+#box svg rect{fill:#065ec3}#showpass{background:none;color:#065ec3;padding:0 6px;min-height:36px;font-size:14px;float:right;margin-top:-30px}
+#key{display:block;width:100%;margin:7px 0 14px;padding:13px;border:1px solid #bcc8d7;border-radius:12px}
 </style></head>
 <body>
 <main id="box"><svg width="50" height="50" viewBox="0 0 50 50" fill="none" aria-hidden="true"><rect width="50" height="50" rx="15" fill="#086451"/><path d="M11 23L25 11L39 23M15 21V37H22V28H28V37H35V21" stroke="#fff" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round"/></svg>
@@ -32,7 +40,7 @@ main{position:relative;top:auto;left:auto;transform:none;margin:clamp(24px,12vh,
 <small>Copie le lien reçu dans le chat, ou utilise le fichier de secours ci-dessous.</small>
 </div>
 <label for="key">Mot de passe</label>
-<input id="key" type="password" placeholder="Ton mot de passe" autocomplete="current-password" autocapitalize="off" autocorrect="off" maxlength="256" required spellcheck="false">
+<button type="button" id="showpass" aria-pressed="false">Afficher</button><input id="key" type="password" placeholder="Ton mot de passe" autocomplete="current-password" autocapitalize="off" autocorrect="off" maxlength="256" required spellcheck="false">
 <label><input type="checkbox" id="keep">Se souvenir de moi sur cet appareil</label>
 <button id="go">Ouvrir mes annonces</button>
 <output id="message" aria-live="polite"></output>
@@ -123,10 +131,97 @@ async function update(force=false){
   const html=doc.html.replace(/@@PHOTO([a-f0-9]{64})@@/g,(_,h)=>{if(!images[h])throw Error('photo');return images[h]})
   if(revision&&!force&&dirty){$('info').textContent='Nouvelles données disponibles';return}
   const dt=html.match(/<time datetime="([^"]+)">([^<]+)/)
-  stamp='Catalogue du '+dt[2]
+  stamp='Mis à jour le '+dt[2]
   $('info').textContent=stamp
-  $('app').onload=()=>{const d=$('app').contentDocument;for(const e of ['input','change','click'])d.addEventListener(e,()=>dirty=true,true)}
-  $('app').srcdoc=html
+  $('app').onload=()=>{const d=$('app').contentDocument
+ const find=s=>d.querySelector(s), max=find('#iimax'),range=find('#capRange'),btn=find('#amount'),ref=find('#refine')
+ if(range&&max&&btn){
+ const limit=Math.max(300000,Math.ceil(Math.max(...Array.from(d.querySelectorAll('.moneyline strong'),x=>Number(x.textContent.replace(/[^0-9]/g,''))))/10000)*10000)
+ range.min=5000;range.max=range.defaultValue=limit
+ function sync(){
+  range.value=max.value||limit
+  const txt=+max.value>0?Number(max.value).toLocaleString('fr-FR')+' €':'Tous les prix'
+  btn.textContent=txt;range.setAttribute('aria-valuetext',txt);range.style.setProperty('--amt',range.value/limit*100+'%')
+ }
+ range.oninput=()=>{max.value=+range.value===limit?'':Math.max(5000,+range.value);max.dispatchEvent(new Event('input',{bubbles:true}))}
+ max.addEventListener('input',sync)
+ btn.onclick=()=>{ref.open=true;max.focus();max.select()}
+ find('#collapse').onclick=()=>ref.open=false
+ find('#reading').addEventListener('reset',()=>setTimeout(sync,5))
+ d.addEventListener('keydown',e=>{if(e.key==='Escape')ref.open=false})
+ const inner=find('.refinner')
+ d.querySelectorAll('.guide').forEach(el=>inner.insertBefore(el,find('.end')))
+ find('#toolsBtn').textContent='Outils'
+ sync()
+ }
+ for(const e of ['input','change','click'])d.addEventListener(e,()=>dirty=true,true)}
+  $('app').srcdoc=html.replace(/#086451/gi,'#065ec3')
+ .replace('const hit=(!min||','const hit=(!Number(find("#capMin")?.value)||r.l.price>=Number(find("#capMin").value))&&(!min||')
+
+ .replace('<div class="focus">', '<div class="capLine"><div><label for="capRange">Prix maximum</label><button id="amount" type="button">Tous les prix</button></div><input id="capRange" type="range" min="0" max="600000" step="5000" value="600000" /></div><div class="focus">')
+ .replace('<input type="number" min="0" inputmode="numeric" id="iimax"','</div><h3>Prix affiché en euros</h3><div class="jsopt fields"><input id="capMin" type="number" min="0" inputmode="numeric" placeholder="Minimum" aria-label="Prix minimum"><input type="number" min="0" inputmode="numeric" id="iimax"')
+ .replace('<div class="refinner">','<div class="refinner"><div class="refhead"><b>Mes critères</b><button type="button" id="collapse">Fermer</button></div>')
+
+
+
+ .replace('<div class="mast">', `<style>
+ html:has(#reading:not([hidden])),body:has(#reading:not([hidden])){background:#fff}
+ #reading{--ink:#131e30;--mut:#566579;--line:#e1e6ed;--pine:#065ec3;--soft:#f2f5f8;background:white;padding-top:12px}
+ #reading .heading{display:none}
+ #reading .brand{font-size:21px;letter-spacing:-.05em}
+ #reading .mast{margin-bottom:10px}
+ #reading .capLine{max-width:570px;margin-bottom:8px}
+ #reading .capLine div,.refhead{display:flex;align-items:center;justify-content:space-between}
+ #reading .capLine label{padding:0;background:none;border:0}
+ #reading #amount{font-size:19px;font-weight:670;letter-spacing:-.04em}
+ #reading #amount:after{content:'⌄';padding:0 4px 5px}
+ #reading #capRange{display:block;height:32px;margin:0;width:100%;padding:0;accent-color:var(--pine);background:none;appearance:none;cursor:pointer}
+ #capRange::-webkit-slider-runnable-track{height:6px;border-radius:6px;background:linear-gradient(to right,#065ec3 var(--amt,100%),#dde4ed var(--amt,100%))}
+ #capRange::-webkit-slider-thumb{appearance:none;width:26px;height:26px;margin-top:-10px;background:white;border-radius:50%;border:1px solid #0002;box-shadow:0 2px 6px #102e5c40}
+ #capRange::-moz-range-track{height:6px;background:#dfe4ea}
+ #capRange::-moz-range-progress{height:6px;background:#065ec3}
+ #reading .period,#reading .focus{gap:4px;padding:3px;margin:8px 0;background:#f1f3f6;border-radius:12px;max-width:570px}
+ #reading .focus label,#reading .period label{margin:0;border:0;background:transparent;font-size:14px;padding:0 6px;min-height:36px;border-radius:10px}
+ #reading .mode:checked~.focus label,#reading .mode:checked~.period label{box-shadow:none}
+ #reading .bar2{margin-top:9px;justify-content:flex-start;gap:8px}
+ #reading .quick{gap:8px}
+ #reading .quick label,#reading #refine summary{border:1px solid #d6dfeb;border-radius:24px;padding:0 14px;font-size:14px}
+ #reading #refine[open]{width:auto}
+ #reading #refine[open] .refinner{position:fixed;inset:auto 0 0;margin:auto;max-height:92dvh;max-width:560px;z-index:2000;overflow:auto;overscroll-behavior:contain;box-shadow:0 0 0 200vmax #0f172a66;border:0;border-radius:23px 23px 0 0;padding-top:0}
+ body:has(#refine[open]){overflow:hidden}
+ #reading .refinner label{white-space:normal;line-height:1.28;padding-block:6px} #reading .refhead{position:sticky;top:0;background:white;z-index:3;min-height:56px;font-size:20px;letter-spacing:-.035em}
+ #reading .fields{display:flex!important}#reading .fields input{background:#f1f5fa;color:var(--ink);height:45px}
+ #reading #iiquery{width:100%}#reading .fields+.fields{margin-top:10px}#reading .end{bottom:-16px;margin-inline:-4px;padding:12px 4px max(16px,env(safe-area-inset-bottom));border-top:1px solid var(--line);z-index:3}
+ #reading .end button{min-height:45px}
+ #reading .summary{min-height:37px;margin:5px 0;font-size:15px;color:var(--ink);font-weight:620}
+ #reading .summary select{font-size:14px;color:var(--mut);max-width:60%}
+ #reading article{border:none;box-shadow:none;border-radius:0}
+ #reading .results{gap:30px 24px}
+ #reading .heroimg{border-radius:17px;overflow:hidden;background:var(--soft)}
+ #reading img{aspect-ratio:1.55}
+ #reading .heart{width:43px;min-height:43px}
+ #reading .facts{padding:13px 1px 0}
+ #reading .facts h2{color:var(--ink);margin:4px 0;font-size:17px}
+ #reading .moneyline small{font-size:15px}
+ #reading .scorebox summary{background:#eef5ff;color:#075bac;border-radius:12px;min-height:44px}
+ #reading .abM .scorebox summary{background:#f1f3f7;color:#526174}
+ #reading .scorebox summary strong{font-size:17px}
+ #reading .cash{color:var(--mut);font-size:14px}
+ #reading .cash br{display:none}
+ #reading .cash b{font-weight:550;display:block}
+ #reading .tags span{color:#354159;background:transparent;padding:0;border-radius:0;font-size:13px}
+ #reading .tags span:not(:last-child):after{content:' ·';margin-left:3px}
+ #reading .insight{margin:10px 0;border-color:var(--pine)}
+ #reading .buttons{margin-top:10px;padding-top:6px}
+ #reading .buttons button{min-height:43px;border-radius:12px}
+ #reading .guide{margin:15px 0;max-width:570px}
+ #reading .guide summary{color:#1c314c;background:var(--soft);border:0;min-height:42px}
+ #reading #toolsBtn{font-size:14px}
+ #interactive{--acc:#065ec3}
+ #interactive .card{border-radius:17px;box-shadow:none}
+ @media(max-width:370px){#reading .quick label,#reading #refine summary{padding:0 9px;font-size:13px}#reading .quick,#reading .bar2{gap:4px}#reading .focus label{font-size:13px}}
+ @media(min-width:950px){#reading .capLine{position:absolute;top:4px;right:32px;width:40%}#reading{position:relative}#reading .mast{max-width:54%}#reading .focus,#reading .period{display:inline-flex;width:47%;vertical-align:middle;margin-right:2%;margin-top:20px}}
+ </style><div class="mast">`)
   $('box').hidden=true
   $('bar').hidden=$('app').hidden=false
   document.body.className='open'
@@ -186,6 +281,12 @@ async function init(){
   if(!secret&&old&&!ticket)secret=await crypto.subtle.importKey('raw',bytes(old),'AES-GCM',false,['decrypt'])
   if(secret){$('keep').checked=true;await update(true)}
  }catch{}
+}
+$('showpass').onclick=()=>{
+ const hide=$('key').type==='text'
+ $('key').type=hide?'password':'text'
+ $('showpass').textContent=hide?'Afficher':'Masquer'
+ $('showpass').setAttribute('aria-pressed',String(!hide))
 }
 init()
 </script></body></html>
