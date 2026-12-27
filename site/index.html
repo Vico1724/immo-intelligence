@@ -4,6 +4,14 @@
 <meta name="robots" content="noindex,nofollow,noarchive"><meta name="referrer" content="no-referrer">
 <meta name="theme-color" content="#f5f7f4"><title>Immo Intelligence</title>
 <style>
+html.shared #gate,html.shared #usefile,html.shared #lock,html.shared #message{display:none!important}
+html.shared #box{margin-top:22vh;text-align:center}
+html.shared #hint{margin:14px 0}
+#bar #copy{min-height:42px;padding:4px 8px;color:#065ec3;background:white;font-size:13px;font-weight:600;white-space:nowrap}
+#again{padding-inline:20px}
+</style>
+<script>if(location.hash.startsWith('#vue='))document.documentElement.classList.add('shared')</script>
+<style>
 *{box-sizing:border-box}body{margin:0;color:#142e2a;background:#f5f7f4;font:16px/1.45 system-ui,sans-serif}
 main{width:min(440px,92vw);position:absolute;top:48%;left:50%;transform:translate(-50%,-50%);background:#fff;border:1px solid #dfe7df;padding:clamp(20px,5vw,36px);border-radius:24px;box-shadow:0 12px 50px #193a2810}
 h1{font-size:clamp(25px,6vw,32px);letter-spacing:-.05em;line-height:1.15;margin:24px 0 8px}p{color:#536561;margin:8px 0 24px}button,input{font:inherit}button{background:#086451;color:white;border:0;border-radius:12px;padding:13px;font-weight:600;cursor:pointer}form button{width:100%}input[type=password]{width:100%;margin:7px 0 14px;padding:12px;border:1px solid #acbfb7;border-radius:10px}
@@ -47,10 +55,11 @@ body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;backgrou
 </form>
 <button id="usefile" type="button">Utiliser la clé de secours</button>
 <input id="rescue" type="file" accept=".txt,text/plain" hidden>
-</main>
-<div id="bar" hidden><span id="info" role="status"></span><button id="now">Actualiser</button><button id="lock">Verrouiller</button></div>
+<button type="button" id="again" hidden>Réessayer</button></main>
+<div id="bar" hidden><span id="info" role="status"></span><button id="now">Actualiser</button><button id="copy" hidden>Copier le lien</button><button id="lock">Verrouiller</button></div>
 <iframe hidden title="Mes annonces" id="app" referrerpolicy="no-referrer"></iframe>
 <script>
+addEventListener('hashchange',()=>{if(location.hash.startsWith('#vue=')||document.documentElement.classList.contains('shared'))location.reload()})
 const $=id=>document.getElementById(id), storage='immo-key:'+location.pathname
 let secret,revision,busy=false,dirty=false,stamp=''
 const ticketId='immo.ticket.v1', sessionId='immo.remember.v1'
@@ -58,6 +67,8 @@ const getStore=id=>{try{return localStorage.getItem(id)}catch{return null}}
 const setStore=(id,v)=>{try{if(v)localStorage.setItem(id,v);else localStorage.removeItem(id)}catch{}}
 const bytes=s=>Uint8Array.from(atob(s.replaceAll('-','+').replaceAll('_','/')),x=>x.charCodeAt(0))
 const enc=new TextEncoder()
+const shared=location.hash.startsWith('#vue=')
+const viewToken=location.hash.match(/^#vue=([A-Za-z0-9_-]{43})$/)?.[1]
 const priv=location.hash.match(/^#p=([A-Za-z0-9_-]{102})$/)?.[1]
 let ticket=priv||getStore(ticketId)
 function saveTicket(){
@@ -104,7 +115,7 @@ async function fetchFile(path){
 async function unpack(name,id,k){
  const raw=await (await fetchFile(name)).arrayBuffer()
  const hash=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',raw)),n=>n.toString(16).padStart(2,'0')).join('')
- if(hash!==id)throw Error('version')
+ if(id&&hash!==id)throw Error('version')
  const b=await crypto.subtle.decrypt({name:'AES-GCM',iv:raw.slice(0,12)},k,raw.slice(12))
  return new Response(new Blob([b]).stream().pipeThrough(new DecompressionStream('gzip'))).json()
 }
@@ -122,7 +133,8 @@ async function update(force=false){
    $('info').textContent='Nouvelles données disponibles'
    return
   }
-  const doc=await unpack('app.bin?v='+id,id,k)
+  const doc=shared?await unpack('partage.bin?v='+id,null,k):await unpack('app.bin?v='+id,id,k)
+  if(shared&&doc.version!==id)throw Error('version')
   const images={}
   for(let i=0;i<doc.packs.length;i+=6){
    for(const p of await Promise.all(doc.packs.slice(i,i+6).map(h=>unpack(h+'.bin',h,k))))Object.assign(images,p)
@@ -131,7 +143,7 @@ async function update(force=false){
   const html=doc.html.replace(/@@PHOTO([a-f0-9]{64})@@/g,(_,h)=>{if(!images[h])throw Error('photo');return images[h]})
   if(revision&&!force&&dirty){$('info').textContent='Nouvelles données disponibles';return}
   const dt=html.match(/<time datetime="([^"]+)">([^<]+)/)
-  stamp='Mis à jour le '+dt[2]
+  stamp=(shared?'Catalogue du ':'Mis à jour le ')+dt[2]
   $('info').textContent=stamp
   $('app').onload=()=>{const d=$('app').contentDocument
  const find=s=>d.querySelector(s), max=find('#iimax'),range=find('#capRange'),btn=find('#amount'),ref=find('#refine')
@@ -225,13 +237,17 @@ async function update(force=false){
   $('box').hidden=true
   $('bar').hidden=$('app').hidden=false
   document.body.className='open'
-  if(!revision){
+  if(!revision&&!shared){
    if(byPassword){saveTicket();$('activation').value='';$('setup').hidden=true}
    await remember($('keep').checked?k:null)
   }
   $('key').value='';revision=id;dirty=false
  }catch(e){
-  if(!revision){
+  if(shared&&!revision){
+   $('hint').textContent=e.name==='OperationError'?'Lien de partage invalide. Demande le lien complet.':'Catalogue momentanément indisponible. Vérifie la connexion puis réessaie.'
+   $('again').hidden=false
+   secret=null
+  }else if(!revision){
    $('message').textContent=e.name==='OperationError'?'Accès refusé ou fichier endommagé.':'Ouverture impossible. Vérifie le réseau et utilise un navigateur récent.'
    secret=null
   }else $('info').textContent='Échec réseau · '+stamp
@@ -274,6 +290,22 @@ $('now').onclick=()=>update(true)
 document.addEventListener('visibilitychange',()=>{if(!document.hidden&&revision)update()})
 setInterval(()=>{if(!document.hidden&&revision)update()},600000)
 async function init(){
+ if(shared){
+  $('hint').textContent='Ouverture du catalogue partagé…'
+  $('again').onclick=()=>location.reload()
+  $('copy').hidden=false
+  $('copy').onclick=async()=>{
+   const address=location.origin+location.pathname+'#vue='+viewToken
+   try{await navigator.clipboard.writeText(address);$('copy').textContent='Lien copié';setTimeout(()=>$('copy').textContent='Copier le lien',2100)}
+   catch{prompt('Copie ce lien pour partager le catalogue',address)}
+  }
+  if(!viewToken){$('hint').textContent='Lien incomplet. Ouvre le lien de partage en entier.';return}
+  try{
+   secret=await crypto.subtle.importKey('raw',bytes(viewToken),'AES-GCM',false,['decrypt'])
+   await update(true)
+  }catch{ $('hint').textContent='Ouverture impossible. Utilise le lien complet dans un navigateur récent.';$('again').hidden=false }
+  return
+ }
  if(priv)return
  try{
   if(getStore(sessionId)==='1')secret=await device('get')
