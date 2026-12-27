@@ -6,7 +6,7 @@ from pathlib import Path
 from urllib.parse import urljoin,urlsplit
 from urllib.robotparser import RobotFileParser
 from concurrent.futures import ThreadPoolExecutor
-import requests
+import requests,apartments
 from bs4 import BeautifulSoup
 from pictures import approved,photos,sites
 from zoneinfo import ZoneInfo
@@ -31,7 +31,9 @@ def listing(source,link,t,city,cp,kind,pic=None,detail=''):
  if not (50000<=price and 38<=area<600 and 3<=rooms<=20):return
  row=dict(city=city,cp=cp,price=price,surface=area,rooms=rooms,type=kind,source=source,url='https://'+host+u.path,live=source!=L)
  if pic and approved(pic,photos):row['photo']=pic
- if source==O:
+ if source in (O,C):
+  apartments.facts(row,detail)
+  if apartments.bad(detail):return
   beds=one(r'(\d+) chambres?',detail)
   if beds:row['bedrooms']=int(beds)
   for tag in ('terrasse','balcon','garage','jardin'):
@@ -84,6 +86,10 @@ def pages(src,towns,cached):
     time.sleep(max(1,robot.crawl_delay(AGENT) or 0))
     try:
      raw=get(path)
+     if src==C and 'c-the-property-thumbnail-with-content__col-right' not in raw:
+      alt=f'/annonces/achat-{kind}/v-'+name.replace('-','+')+'/'
+      if robot.can_fetch(AGENT,base+alt):
+       time.sleep(max(1,robot.crawl_delay(AGENT) or 0));raw=get(alt)
      if not raw:continue
      result=list(parse(src,raw,city,cp,kind))
      if result or ('c-estate-thumb__infos' if src==O else 'c-the-property-thumbnail-with-content__col-right') in raw:good+=1
@@ -99,6 +105,7 @@ def pages(src,towns,cached):
      try:
       time.sleep(max(1,robot.crawl_delay(AGENT) or 0))
       doc=BeautifulSoup(get(urlsplit(row['url']).path),'html.parser')
+      apartments.enrich(row,doc)
       prefix=row['photo'].split('--')[0]+'--'
       seen={row['photo'].split('?')[0]}
       for img in doc.select('img'):
@@ -149,9 +156,11 @@ def alerts(towns):
   return L,rows,'Alertes lues · '+str(len(rows))+' fiches exploitables'
  except Exception:return L,[],'Lecture des alertes impossible'
 def collect(d):
- with ThreadPoolExecutor(3) as pool:
+ with ThreadPoolExecutor(6) as pool:
   cached={s['url'] for x in d['listings'] if len(x.get('photoSrc') or [])>1 for s in x['sources']}
   jobs=[pool.submit(pages,s,d['communes'],cached) for s in (O,C)]+[pool.submit(alerts,d['communes'])]
+  known={s['url']:x for x in d['listings'] for s in x['sources']}
+  jobs.extend(pool.submit(apartments.pages,src,d['communes'],False,known) for src in apartments.ORIGINS)
   results=[job.result() for job in jobs]
  status={src:msg for src,_,msg in results}
  rows={x['url']:x for _,entries,_ in results for x in entries}

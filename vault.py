@@ -42,7 +42,7 @@ def pack(html):
   blob=encrypt(extra);f=digest(blob)
   (site/(f+'.bin')).write_bytes(blob)
   files.append(f)
- blob=encrypt(dict(html=body,packs=files,preferences=json.loads(Path('work/preferences.json').read_text())))
+ blob=encrypt(dict(html=body,packs=files,imports=['index-20261228'] if Path('index-20261228.bin').exists() else [],preferences=json.loads(Path('work/preferences.json').read_text())))
  (site/'app.bin').write_bytes(blob)
  (site/'version.txt').write_text(digest(blob))
  assert html==unpack()[0]
@@ -88,14 +88,16 @@ def filtered_view(html):
  original=json.loads(payload)
  hydrate(html,original)
  d={k:original[k] for k in ('generatedAt','watchDate','communes','addedToday')}
- d.update(destination={},searches=[],sources=[],notes={'dvf':'Comparaisons selon les données DVF disponibles.','trajet':'Trajets personnels masqués.'},listings=[],dailyStatus={'Catalogue':'Vue partagée, sans compte'})
- fields='id title type price priceMax surface land rooms bedrooms floor floors city cp insee district address lat lon locPrecision locRadius locMethod description seller published modified dpe ges energy charges lots coproProcedure year feesTo priceDropped neuf declared profiles priceHigh status lastSeen firstSeen priceHistory events f copro dvf photoCount photoN cover plan area stale locLabel maybeDup watch locFromDistrict linkGone noVisual unchecked'.split()
+ d.update(destination={},searches=[],sources=[],notes={'dvf':'Comparaisons selon les données DVF disponibles.','trajet':'Trajets personnels masqués.'},listings=[],dailyStatus={k:v for k,v in original.get('dailyStatus',{}).items() if k in ('iad','LeSiteImmo','FNAIM','Century 21','Orpi')})
+ from apartments import IMAGES
+ fields='market indexed sourceCheck risk warning comparePick id title type price priceMax surface land rooms bedrooms floor floors city cp insee district address lat lon locPrecision locRadius locMethod description seller published modified dpe ges energy charges lots coproProcedure year feesTo priceDropped neuf declared profiles priceHigh status lastSeen firstSeen priceHistory events f copro dvf photoCount photoN cover plan area stale locLabel maybeDup watch locFromDistrict linkGone noVisual unchecked'.split()
  for item in original['listings']:
   if item['status']!='active':continue
   l={k:item[k] for k in fields if k in item}
+  if item.get('reviewStatus')=='Sans copro annoncée':l['reviewStatus']='Sans copro annoncée'
   if l.get('description'):
    l['description']=re.sub(r'https?://\S+|[\w.%+-]+@[\w.-]+\.[a-z]{2,}|(?<!\d)(?:(?:\+33|0033)\s*\(?(?:0\)?)?|0)[1-9](?:[. -]?\d{2}){4}(?!\d)','',l['description'],flags=re.I)
-  l['photoSrc']=[p for p in (item.get('photoSrc') or []) if p.startswith('https://') and urlsplit(p).netloc in {'file.bienici.com','lh3.googleusercontent.com','img.leboncoin.fr','img.paruvendu.fr','cdnihddipa.cloudimg.io','cutjhqvjma.cloudimg.io','www.century21.fr'}]
+  l['photoSrc']=[p for p in (item.get('photoSrc') or []) if p.startswith('https://') and urlsplit(p).netloc in IMAGES|{'file.bienici.com','lh3.googleusercontent.com','img.leboncoin.fr','img.paruvendu.fr','cdnihddipa.cloudimg.io','cutjhqvjma.cloudimg.io','www.century21.fr'}]
   l['sources']=[]
   for s in item['sources']:
    u=urlsplit(s['url'])
@@ -110,7 +112,8 @@ def filtered_view(html):
   r=rate(x)
   if r['restriction']:x['pickNote']=r['restriction']
   if r['eligible']:candidates.append(('ABN'.index(r['grade']),-r['score'],(x.get('f',{}).get('works') or {}).get('level') or 0,x['price'],x['id'],x))
- for i,(*_,l) in enumerate(sorted(candidates)[:10],1):
+ import market
+ for i,l in market.purchases([(t[:-1],t[-1]) for t in candidates]):
   l.update(rankPick=i,pickTitle='Selon le barème ABNM',pickNote='Contrôler le prix, les travaux et les charges.')
  clean=mobile(prior+'window.INITIAL='+serialize(d)+';window.REGISTRY='+after,d)
  clean=re.sub(r'^\s*L\.marker\(\[dst\.lat, dst\.lon\].*$', '',clean,flags=re.M)
@@ -173,6 +176,9 @@ def share(html):
 if __name__=='__main__':
  if sys.argv[1]=='restore':
   Path('work/preferences.json').write_text(json.dumps(read((site/'app.bin').read_bytes())['preferences']))
+  seed=Path('index-20261228.bin')
+  if seed.exists() and 'index-20261228' not in read((site/'app.bin').read_bytes()).get('imports',[]):
+   Path('work/index.json').write_text(json.dumps(read(seed.read_bytes())))
   target.parent.mkdir(exist_ok=True)
   target.write_text(unpack()[0],encoding='utf8')
  elif sys.argv[1]=='save':

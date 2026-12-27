@@ -6,7 +6,8 @@ from urllib.parse import urlparse,urljoin
 from urllib.request import build_opener,HTTPRedirectHandler,Request
 from urllib.error import HTTPError
 sites={'www.leboncoin.fr':r'/ad/ventes_immobilieres/\d+','www.orpi.com':r'/annonce-vente-[a-zA-Z0-9._/-]+','www.century21.fr':r'/trouver_logement/detail/\d+/','www.pap.fr':r'/annonces/[a-zA-Z0-9_-]+'}
-photos={'file.bienici.com','lh3.googleusercontent.com','img.paruvendu.fr','storage.gra.cloud.ovh.net','img.leboncoin.fr','www.century21.fr','cutjhqvjma.cloudimg.io','cdnihddipa.cloudimg.io','www.orpi.com','cdn.pap.fr','static.pap.fr'}
+from apartments import IMAGES
+photos=IMAGES|{'file.bienici.com','lh3.googleusercontent.com','img.paruvendu.fr','storage.gra.cloud.ovh.net','img.leboncoin.fr','www.century21.fr','cutjhqvjma.cloudimg.io','cdnihddipa.cloudimg.io','www.orpi.com','cdn.pap.fr','static.pap.fr'}
 def approved(url,hosts):
  p=urlparse(url)
  return p.scheme=='https' and p.netloc in hosts and not any(ord(c)<32 for c in url)
@@ -90,11 +91,11 @@ def cache(d):
   return
  items=[l for l in d['listings'] if l['status']=='active' and not l.get('cover') and not l.get('noVisual') and (l.get('photoSrc') or urlparse(l['sources'][0]['url']).netloc in (set(sites)-{'www.leboncoin.fr'}))]
  items.sort(key=lambda x:x['firstSeen'],reverse=True)
- items.sort(key=lambda x:x.get('tried',''))
+ items.sort(key=lambda x:(x.get('tried',''),x['type']!='appartement',x['price']>245000,x['price']))
  start=time.monotonic();total=0
  with ThreadPoolExecutor(max_workers=4) as pool:
-  for i in range(0,min(24,len(items)),4):
-   if time.monotonic()-start>38:break
+  for i in range(0,min(72,len(items)),4):
+   if time.monotonic()-start>90:break
    part=items[i:i+4]
    for l,b in zip(part,pool.map(fetch,part)):
     l['tried']=d['watchDate']

@@ -13,10 +13,12 @@ def constraints(l):
  desc=l.get('description') or ''
  no_co=not (lots or ck.get('charges') or ck.get('isCopro') or reg.get('lots')) and bool((l.get('reviewStatus') or '').startswith('Sans copro') or re.search(r'(?:sans|pas de|hors) copropri[ée]t[ée]|bien en copropri[ée]t[ée] *: *non',desc,re.I))
  sector=' '.join(str(l.get(k) or '') for k in ('district','title','address','locLabel','avoid'))
- excluded=bool(re.search(EXCLUDED,sector,re.I))
+ excluded=bool(EXCLUDED and re.search(EXCLUDED,sector+' '+desc,re.I))
  pk=f.get('parking') or {}
  spaces=0 if pk.get('shared') or pk.get('optional') else (pk.get('spots') or 0)
  reasons=[]
+ if l.get('risk'):reasons.append(l['risk'])
+ if l.get('warning'):reasons.append(l['warning'])
  if excluded:reasons.append('Secteur exclu')
  if lots>10:reasons.append(f'Copropriété de {lots} lots, au-delà de 10')
  if pk.get('shared'):reasons.append('Parking collectif, places privatives à confirmer')
@@ -44,7 +46,7 @@ def rate(l):
  dv=l.get('dvf') or {}
  if dv.get('confidence',0)>=65 and not dv.get('insufficient') and dv.get('n',0)>=5 and dv.get('medM2') and area and dv['medM2']*area<=limit:evidence.append('ventes comparables plus basses')
  if re.search(r'prix (?:est )?négociable|ouvert(?:s|e)? à (?:la )?négociation',desc):evidence.append('négociation mentionnée')
- blocked=trouble or n>10 or area<50 or (l.get('rooms') or 0)<3 or works>=2 or (t and t>25) or (f.get('bedrooms') or 2)<2
+ blocked=l.get('warning') or l.get('risk') or trouble or n>10 or area<50 or (l.get('rooms') or 0)<3 or works>=2 or (t and t>25) or (f.get('bedrooms') or 2)<2
  grade='M' if blocked else ('N' if reduction<=8 and len(evidence)>=2 else 'M') if need else 'A' if score>=70 and works<=0 and 'en cours de création' not in desc and (none or n and n<=10) else 'B' if score>=55 else 'M'
  why='Hors budget sans baisse suffisamment étayée' if need else 'Disponibilité ou secteur à contrôler' if trouble else 'Travaux lourds à chiffrer' if works>=2 else 'Critères incomplets ou non remplis'
  eligible=not blocked and (none or 1<=n<=10) and not l.get('maybeDup') and grade!='M'
