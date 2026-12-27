@@ -35,6 +35,8 @@ def update(l,a,today):
   co=f.get('copro') or {};co['charges']=a['charges'];f['copro']=co
 def key(l):
  return l['city'],l['type'],l['price'],l['rooms'],round(l.get('surface') or 0)
+def recent(l,today,limit):
+ return bool(l.get('sourceCheck')) and 0<=(date.fromisoformat(today)-date.fromisoformat(l['sourceCheck'])).days<=limit
 def comparisons(d,today):
  sales=collections.defaultdict(list)
  with gzip.open('ventes.csv.gz','rt') as stream:
@@ -61,9 +63,9 @@ def comparisons(d,today):
   eligible=[]
   for l in group:
    n,free,area,*_=constraints(l)
-   if n>10 or area or l.get('risk') or l.get('warning') or ((l.get('f') or {}).get('works') or {}).get('level',0) or l.get('neuf'):break
+   if n>10 or area or l.get('risk') or l.get('warning') or (((l.get('f') or {}).get('works') or {}).get('level') or 0)>0 or l.get('neuf'):break
    market=l.get('market')
-   if not market or market['gap']<8 or l.get('linkGone') or not l.get('sourceCheck') or (date.fromisoformat(today)-date.fromisoformat(l['sourceCheck'])).days>3:continue
+   if not market or market['gap']<8 or l.get('linkGone') or not recent(l,today,3):continue
    if (l.get('surface') or 0)<50 or (l.get('rooms') or 0)<3 or (l.get('f',{}).get('bedrooms') or 2)<2:continue
    eligible.append(l)
   else:

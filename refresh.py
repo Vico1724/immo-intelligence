@@ -58,6 +58,15 @@ for a in rows:
  d['listings'].append(l)
  urls[url]=l
 d['watchDate']=now
+checks=Path('work/review.json')
+observations=json.loads(checks.read_text()) if checks.exists() else {}
+for l in d['listings']:
+ entry=observations.get(l['id'])
+ if not entry or l.get('sourceCheck','')>'2026-12-28':continue
+ if entry.get('works'):
+  market.update(l,dict(works=True),today)
+ for k in ('sourceCheck','checkNote','verifiedSource','linkGone','warning','risk'):
+  if k in entry:l[k]=entry[k]
 market.comparisons(d,today)
 for name in batch['status']:
  count=sum(l.get('watch')==name for l in d['listings'])
@@ -73,7 +82,7 @@ for x in d['listings']:
  if x['status']!='active':continue
  rr=rate(x)
  if rr['restriction']:x['pickNote']=rr['restriction']
- if not rr['eligible'] or (not x.get('manualPick') and rr['grade']=='B' and rr['score']<65):continue
+ if not market.recent(x,today,14) or not rr['eligible'] or (not x.get('manualPick') and rr['grade']=='B' and rr['score']<65):continue
  choices.append((('ABN'.index(rr['grade']),not x.get('manualPick'),-rr['score'],x['price']),x))
 for n,x in market.purchases(choices):
  x['rankPick']=n

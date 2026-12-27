@@ -90,7 +90,7 @@ def filtered_view(html):
  d={k:original[k] for k in ('generatedAt','watchDate','communes','addedToday')}
  d.update(destination={},searches=[],sources=[],notes={'dvf':'Comparaisons selon les données DVF disponibles.','trajet':'Trajets personnels masqués.'},listings=[],dailyStatus={k:v for k,v in original.get('dailyStatus',{}).items() if k in ('iad','LeSiteImmo','FNAIM','Century 21','Orpi')})
  from apartments import IMAGES
- fields='market indexed sourceCheck risk warning comparePick id title type price priceMax surface land rooms bedrooms floor floors city cp insee district address lat lon locPrecision locRadius locMethod description seller published modified dpe ges energy charges lots coproProcedure year feesTo priceDropped neuf declared profiles priceHigh status lastSeen firstSeen priceHistory events f copro dvf photoCount photoN cover plan area stale locLabel maybeDup watch locFromDistrict linkGone noVisual unchecked'.split()
+ fields='market indexed sourceCheck risk warning comparePick checkNote verifiedSource id title type price priceMax surface land rooms bedrooms floor floors city cp insee district address lat lon locPrecision locRadius locMethod description seller published modified dpe ges energy charges lots coproProcedure year feesTo priceDropped neuf declared profiles priceHigh status lastSeen firstSeen priceHistory events f copro dvf photoCount photoN cover plan area stale locLabel maybeDup watch locFromDistrict linkGone noVisual unchecked'.split()
  for item in original['listings']:
   if item['status']!='active':continue
   l={k:item[k] for k in fields if k in item}
@@ -111,7 +111,8 @@ def filtered_view(html):
  for x in d['listings']:
   r=rate(x)
   if r['restriction']:x['pickNote']=r['restriction']
-  if r['eligible']:candidates.append(('ABN'.index(r['grade']),-r['score'],(x.get('f',{}).get('works') or {}).get('level') or 0,x['price'],x['id'],x))
+  import market
+  if r['eligible'] and market.recent(x,d['watchDate'][:10],14):candidates.append(('ABN'.index(r['grade']),-r['score'],(x.get('f',{}).get('works') or {}).get('level') or 0,x['price'],x['id'],x))
  import market
  for i,l in market.purchases([(t[:-1],t[-1]) for t in candidates]):
   l.update(rankPick=i,pickTitle='Selon le barème ABNM',pickNote='Contrôler le prix, les travaux et les charges.')
@@ -179,6 +180,9 @@ if __name__=='__main__':
   seed=Path('index-20261228.bin')
   if seed.exists() and 'index-20261228' not in read((site/'app.bin').read_bytes()).get('imports',[]):
    Path('work/index.json').write_text(json.dumps(read(seed.read_bytes())))
+  checks=Path('review-20261228.bin')
+  if checks.exists():
+   Path('work/review.json').write_text(json.dumps(read(checks.read_bytes())))
   target.parent.mkdir(exist_ok=True)
   target.write_text(unpack()[0],encoding='utf8')
  elif sys.argv[1]=='save':

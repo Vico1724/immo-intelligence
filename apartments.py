@@ -24,10 +24,10 @@ def facts(row,t):
  if n:row['lots']=max(n,row.get('lots',0))
  elif re.search(r'\b(?:sans|hors|pas de) copropri[ée]t[ée]\b',t,re.I) and not re.search(r'(?:sans|hors) copropriété de|en copropriété|copropriété de \d',t,re.I):row['independent']=True
  if re.search(r'\bsouplex\b|\bplateau (?:brut|à aménager)',t,re.I):row['risk']='Surface à vérifier, sous-sol ou plateau'
- if re.search(r'alcôve (?:faisant office|en guise) de chambre|transformer le logement en T3|possibilité de (?:le )?transformer en T3',t,re.I):row['risk']='Deuxième chambre à créer ou à vérifier'
+ if re.search(r'une chambre et .{0,95}mezzanine|alcôve (?:faisant office|en guise) de chambre|transformer le logement en T3|possibilité de (?:le )?transformer en T3',t,re.I):row['risk']='Deuxième chambre à créer ou à vérifier'
  if re.search(r'\bterrasse (?:commune|collective|partagée)',t,re.I):row['common']=True
  if re.search(r'\bloué(?:e)? (?:en direct|à |depuis|actuellement|jusqu|[0-9])|\bbail en cours|occupé par un locataire',t,re.I):row['unavailable']=True
- if re.search(r'\b(?:prévoir (?:des )?travaux|nécessite(?:ra)? une modernisation|travaux de (?:modernisation|rafra[iî]chissement|remise en état)|travaux sont à prévoir)\b',t,re.I):row['works']=True
+ if re.search(r'\b(?:prévoir (?:des )?travaux|nécessite(?:ra)? une modernisation|potentiel de rénovation|nécessitant une rénovation|rénover intégralement|travaux de (?:modernisation|rafra[iî]chissement|remise en état)|travaux sont à prévoir)\b',t,re.I):row['works']=True
  if re.search(r'\b(travaux (?:importants |lourds )?à prévoir|à rénover|rénovation complète à prévoir|à réhabiliter)\b',t,re.I) and not re.search(r'(?:sans|pas de|aucuns?|ni) travaux à prévoir',t,re.I):row['works']=True
  for tag in ('terrasse','balcon','garage','jardin'):
   if re.search(r'\b'+tag+r'\b',t,re.I) and not re.search(r'(sans|pas de|aucun|possibilité de) [^.,]{0,20}'+tag,t,re.I):row[tag]=True

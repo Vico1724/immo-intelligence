@@ -97,6 +97,7 @@ def build(html,d):
  <div class="results">''')
  for z,l in enumerate(data):
   src=[s for s in l['sources'] if s['url'].startswith('https://')]
+  if l.get('verifiedSource'):src.sort(key=lambda s:s['src']!=l['verifiedSource'])
   url=e(src[0]['url']);site=e(name(src[0]['src']))
   city=l['city'];price=l['price'];tags=stats(l)
   keys=['apt' if l['type']=='appartement' else 'home','c'+str(cities.index(city))]+['s'+str(sources.index(name(s['src']))) for s in src]
@@ -165,14 +166,15 @@ def build(html,d):
   if l.get('linkGone'):tags.insert(0,'Premier lien expiré' if len(src)>1 else 'Lien expiré')
   if r['restriction'] and ('exclu' in r['restriction'] or 'au-delà' in r['restriction']):
    out.append(f'<div class="insight"><b>Hors sélection</b>{e(r["restriction"])}</div>')
-  if 'picks' in keys:
+  if l.get('checkNote'):out.append(f'<div class="insight"><b>Points à contrôler</b>{e(l["checkNote"])}</div>')
+  elif 'picks' in keys:
    out.append(f'<div class="insight"><b>{e(l["pickTitle"])}</b>{e(l["pickNote"])}</div>')
   if l.get('imageNote'):tags.insert(0,l['imageNote'])
   if l.get('maybeDup'):tags.append('Doublon possible')
   if tags:out.append('<div class="tags">'+''.join('<span>'+e(x)+'</span>' for x in tags)+'</div>')
   links=''.join(f'<a href="{e(s["url"])}" rel="noreferrer" target="_blank">{e(name(s["src"]))}</a>' for s in src)
   out.append(f'<div class="buttons"><div>{links}</div><button class="jsopt inspect" type="button">Fiche ›</button></div></div></article>')
- out.append('<div class="none">Aucun bien pour cette sélection. <button type="reset">Tout afficher</button></div></div><div class="foot">Sélection recalculée à chaque collecte. Les lots peuvent inclure des annexes. Les dates indiquent les ajouts au catalogue. Prix et disponibilité à vérifier. * Trajets estimés hors trafic.<br><a href="#reading">Haut de page ↑</a></div>')
+ out.append('<div class="none">Aucun bien pour cette sélection. <button type="reset">Tout afficher</button></div></div><div class="foot">Sélection recalculée à chaque collecte parmi les fiches revues depuis 14 jours au plus. Les lots peuvent inclure des annexes. Les dates indiquent les ajouts au catalogue. Prix et disponibilité à vérifier. * Trajets estimés hors trafic.<br><a href="#reading">Haut de page ↑</a></div>')
  from gallery import script
  marker='const R = { pk, wl, beds, ci, pros: [], cons: [], blockers: [], warn: [] };'
  patch=marker+"\n  if(L.skipSelection)R.blockers.push(L.skipSelection);"
