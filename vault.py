@@ -46,7 +46,7 @@ def pack(html):
  (site/'app.bin').write_bytes(blob)
  (site/'version.txt').write_text(digest(blob))
  assert html==unpack()[0]
-def check(html):
+def check(html,legacy=False):
  from rating import rate
  from mobile import hydrate
  d=json.loads(html.split('window.INITIAL=')[1].split(';window.REGISTRY=')[0]);hydrate(html,d)
@@ -58,7 +58,7 @@ def check(html):
  from datetime import date,timedelta
  day=d['watchDate'][:10];start=(date.fromisoformat(day)-timedelta(days=6)).isoformat()
  assert '<time datetime="'+day+'">' in html
- for k,label,fn in [('day','Du jour',lambda x:x['firstSeen'][:10]==day),('week','7 jours',lambda x:start<=x['firstSeen'][:10]<=day),('picks','Sélection',lambda x:x.get('rankPick') and rate(x)['grade']!='M'),('smallhome','Maisons',lambda x:x['type']=='maison')]:
+ for k,label,fn in [('day','Du jour',lambda x:x['firstSeen'][:10]==day),('week','7 jours',lambda x:start<=x['firstSeen'][:10]<=day),('picks','Sélection',lambda x:x.get('rankPick') and (legacy or rate(x)['grade']!='M')),('smallhome','Maisons',lambda x:x['type']=='maison')]:
   assert f'<label for="ii{k}">{label}' in html and f'#ii{k}:checked~.results article:not(.{k})' in html
   assert {x['id'] for x in rows if fn(x)}=={i for i,c in articles.items() if k in c}
  print(day,len(rows),len(covers))
@@ -74,7 +74,7 @@ def view_html(html):
  prev=mobile.CAP,rating.CAP,mobile.EXCLUDED,rating.EXCLUDED
  try:
   mobile.CAP=rating.CAP=200000
-  mobile.EXCLUDED=rating.EXCLUDED=r'(?!)'
+  # Les exclusions s’appliquent aussi aux recommandations partagées.
   return filtered_view(html)
  finally:
   mobile.CAP,rating.CAP,mobile.EXCLUDED,rating.EXCLUDED=prev
@@ -108,8 +108,9 @@ def filtered_view(html):
  candidates=[]
  for x in d['listings']:
   r=rate(x)
-  if r['grade']!='M' and not x.get('maybeDup'):candidates.append(('ABN'.index(r['grade']),-r['score'],x['price'],x['id'],x))
- for i,(_,__,___,____,l) in enumerate(sorted(candidates)[:10],1):
+  if r['restriction']:x['pickNote']=r['restriction']
+  if r['eligible']:candidates.append(('ABN'.index(r['grade']),-r['score'],(x.get('f',{}).get('works') or {}).get('level') or 0,x['price'],x['id'],x))
+ for i,(*_,l) in enumerate(sorted(candidates)[:10],1):
   l.update(rankPick=i,pickTitle='Selon le barème ABNM',pickNote='Contrôler le prix, les travaux et les charges.')
  clean=mobile(prior+'window.INITIAL='+serialize(d)+';window.REGISTRY='+after,d)
  clean=re.sub(r'^\s*L\.marker\(\[dst\.lat, dst\.lon\].*$', '',clean,flags=re.M)
@@ -177,7 +178,7 @@ if __name__=='__main__':
  elif sys.argv[1]=='save':
   html=target.read_text(encoding='utf8');pics,urls=check(html)
   if (site/'app.bin').exists():
-   old,links=check(unpack()[0])
+   old,links=check(unpack()[0],True)
    assert old.items()<=pics.items() and links<=urls
   pack(html)
   share(html)

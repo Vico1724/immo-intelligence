@@ -11,9 +11,10 @@ def stats(l):
  floor=(f.get('floor') or {}).get('floor')
  t=(l.get('trajet') or {}).get('min')
  tags=[z for k,z in [('terrasse','Terrasse'),('balcon','Balcon'),('jardin','Jardin')] if ex.get(k)]
- if pk.get('closed'):tags.append('Garage')
+ if pk.get('shared'):tags.append('Parking collectif')
+ elif pk.get('closed'):tags.append('Garage')
  elif pk.get('spots'):tags.append('Parking')
- elif pk.get('shared'):tags.append('Parking collectif')
+
  if t:tags.append(f'{round(t)} min du travail*')
  if floor is not None and l['type']!='maison':tags.append('RDC' if floor==0 else f'Étage {floor}')
  if l.get('dpe'):tags.append('DPE '+l['dpe'])
@@ -38,7 +39,7 @@ def status(l):
   if not n:return str(reg['lots'])+' logements au registre'
  if n:return str(n)+' lots annoncés'
  return 'Copro à vérifier'
-from rating import rate,CAP,EXCLUDED
+from rating import rate,CAP,EXCLUDED,constraints
 def build(html,d):
  a,b='<!--MOBILE-->','<!--/MOBILE-->'
  pre=html.split(a)[0]
@@ -47,7 +48,7 @@ def build(html,d):
  today=date.date().isoformat()
  start=(date.date()-timedelta(days=6)).isoformat()
  data=sorted([l for l in d['listings'] if l['status']=='active'],key=lambda x:(x.get('firstSeen','')[:10],bool(x.get('cover')),not x.get('maybeDup'),-x['price']),reverse=True)
- data.sort(key=lambda x:x.get("rankPick",999))
+ data.sort(key=lambda x:(x.get('rankPick',999),constraints(x)[2] or constraints(x)[0]>10))
  cities=sorted({l['city'] for l in data})
  sources=sorted({name(s['src']) for l in data for s in l['sources']})
  style=Path(__file__).with_name('reading.css').read_text(encoding='utf8')
@@ -79,7 +80,7 @@ def build(html,d):
  state=' · '.join(e(k)+' / '+e(v) for k,v in d.get('dailyStatus',{}).items())
  out.append(f'''<div class="mast"><div class="brand"><svg width="29" height="29" viewBox="0 0 32 32" fill="none" aria-hidden="true"><rect width="32" height="32" rx="9" fill="#086451"/><path d="M6 15L16 6.5 26 15M9 13v11h5v-6h4v6h5V13" stroke="white" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>Immo Intelligence</div><button type="button" class="jsopt" id="toolsBtn">Outils</button></div>
  <div class="heading"><h1>Mes annonces</h1><time datetime="{today}">{date:%d/%m/%Y}</time></div>
- <details class="guide"><summary>Sources · {d.get("addedToday",0)} ajout(s) du jour</summary><p>{state}</p><p>Les autres sources sont conservées en historique. Une fiche absente des résultats peut avoir été retirée. Vérifie sa disponibilité.</p></details><details class="guide"><summary>ABNM · {money(CAP)} frais inclus</summary><p>A · priorité. B · à étudier. N · négociation étayée. M · à mettre de côté.</p><p>Le pourcentage mesure les critères remplis, pas les chances de négocier. Prix 40, copro 15, stationnement 15, extérieur 10, trajet 10, surface et chambres 10. Les informations manquantes ne rapportent pas de points.</p><p>A dès 70 % avec petite copro ou sans copro déclarée, sans travaux signalés. B dès 55 %. Les exclusions priment sur le score. N exige au moins deux indices et 8 % de baisse au maximum. Aucun accord vendeur présumé.</p><p>Repère fixe de sélection hors travaux et crédit. Frais estimés à 8 % dans l’ancien, 2,5 % dans le neuf. Les simulations dans Outils sont indépendantes.</p></details><div class="focus">{focus}</div><div class="period">{days}</div><div class="since">Depuis ma dernière visite<label for="iifreshonly">Tout voir ×</label></div>
+ <details class="guide"><summary>Sources · {d.get("addedToday",0)} ajout(s) du jour</summary><p>{state}</p><p>Les autres sources sont conservées en historique. Une fiche absente des résultats peut avoir été retirée. Vérifie sa disponibilité.</p></details><details class="guide"><summary>ABNM · {money(CAP)} frais inclus</summary><p>A · priorité. B · à étudier. N · négociation étayée. M · à mettre de côté.</p><p>Le pourcentage mesure les critères remplis, pas les chances de négocier. Prix 40, copro 15, stationnement 15, extérieur 10, trajet 10, surface et chambres 10. Les informations manquantes ne rapportent pas de points.</p><p>A dès 70 % avec petite copro ou sans copro déclarée, sans travaux signalés. B dès 55 %. Les exclusions priment sur le score. La sélection exige une absence de copropriété annoncée ou 10 lots au plus. Les parkings collectifs ne comptent pas comme places privatives. N exige au moins deux indices et 8 % de baisse au maximum. Aucun accord vendeur présumé.</p><p>Repère fixe de sélection hors travaux et crédit. Frais estimés à 8 % dans l’ancien, 2,5 % dans le neuf. Les simulations dans Outils sont indépendantes.</p></details><div class="focus">{focus}</div><div class="period">{days}</div><div class="since">Depuis ma dernière visite<label for="iifreshonly">Tout voir ×</label></div>
  <div class="bar2"><div class="quick">{options[0]}{options[3]}</div>
  <details id="refine"><summary><svg width="17" height="17" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M2 5h16M2 14h16"/><circle fill="white" cx="7" cy="5" r="2.5"/><circle fill="white" cx="13" cy="14" r="2.5"/></svg>Filtres<span id="filterN"></span></summary>
  <div class="refinner">
@@ -104,10 +105,10 @@ def build(html,d):
   if l['type']=='maison':keys.append('smallhome')
   if co.startswith('Sans copro'):keys.extend(['freehold','light'])
   if n and n<=10:keys.extend(['little','light'])
-  if ((l['f'].get('parking') or {}).get('spots') or 0)>=2:keys.append('pair')
+  if constraints(l)[3]>=2:keys.append('pair')
   if l['type']=='appartement' and ((l['f'].get('floor') or {}).get('floor') or 0)>0:keys.append('notground')
   if (l.get('trajet') or {}).get('min',100)<=25:keys.append('closeby')
-  if not re.search(EXCLUDED,' '.join(l.get(k) or '' for k in ('district','title','address')),re.I):keys.append('normal')
+  if not constraints(l)[2]:keys.append('normal')
   if (l.get('surface') or 0)>=50 and r["need"]==0 and (l.get('rooms') or 0)>=3:keys.append('fit')
   tags.insert(0,co)
   if not r['need']:keys.append('budget')
@@ -140,6 +141,8 @@ def build(html,d):
   parts=' · '.join(k+' '+str(v)+'/'+str(w) for k,v,w in zip(['Prix','Copro','Parking','Extérieur','Trajet','Logement'],r['scores'],[40,15,15,10,10,10]))
   out.append(f'<details class="scorebox"><summary><b>{g} · {badge}</b><strong>{r["score"]} %</strong></summary><p>{parts}</p><p>{e(r["reason"])}</p></details><div class="cash"><b>Avec frais ≈ {money(r["cost"])}</b><br>{gap}</div>')
   if l.get('linkGone'):tags.insert(0,'Premier lien expiré' if len(src)>1 else 'Lien expiré')
+  if r['restriction'] and ('exclu' in r['restriction'] or 'au-delà' in r['restriction']):
+   out.append(f'<div class="insight"><b>Hors sélection</b>{e(r["restriction"])}</div>')
   if 'picks' in keys:
    out.append(f'<div class="insight"><b>{e(l["pickTitle"])}</b>{e(l["pickNote"])}</div>')
   if l.get('imageNote'):tags.insert(0,l['imageNote'])
@@ -148,11 +151,19 @@ def build(html,d):
   links=''.join(f'<a href="{e(s["url"])}" rel="noreferrer" target="_blank">{e(name(s["src"]))}</a>' for s in src)
   out.append(f'<div class="buttons"><div>{links}</div><button class="jsopt inspect" type="button">Fiche ›</button></div></div></article>')
  out.append('<div class="none">Aucun bien pour cette sélection. <button type="reset">Tout afficher</button></div></div><div class="foot">Sélection recalculée à chaque collecte. Les lots peuvent inclure des annexes. Les dates indiquent les ajouts au catalogue. Prix et disponibilité à vérifier. * Trajets estimés hors trafic.<br><a href="#reading">Haut de page ↑</a></div>')
- return pre+a+'<form id="reading" autocomplete="off"><style>'+style+'</style>'+''.join(out)+'</form>'+b+post
+ from gallery import script
+ marker='const R = { pk, wl, beds, ci, pros: [], cons: [], blockers: [], warn: [] };'
+ patch=marker+"\n  if(L.skipSelection)R.blockers.push(L.skipSelection);"
+ if patch not in post:post=post.replace(marker,patch)
+ return pre+a+'<form id="reading" autocomplete="off"><style>'+style+'</style>'+''.join(out)+'</form><script data-gallery>'+script+'</script>'+b+post
 def mobile(html,d):
  result=build(html,d)
  assert result.count('data-immo=')==sum(l['status']=='active' for l in d['listings'])
  assert result.count('<img data-cover=')==sum(bool(l.get('cover')) and l['status']=='active' for l in d['listings'])
  return result
 def serialize(d):
+ for l in d['listings']:
+  n,_,area,_,reason=constraints(l)
+  l.pop('skipSelection',None)
+  if area or n>10:l['skipSelection']=reason
  return json.dumps({**d,'listings':[{k:v for k,v in l.items() if k!='cover' or l['status']!='active'} for l in d['listings']]},ensure_ascii=False,separators=(',',':')).replace('<',r'\u003c')

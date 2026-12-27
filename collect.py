@@ -25,10 +25,10 @@ def listing(source,link,t,city,cp,kind,pic=None,detail=''):
  host={O:'www.orpi.com',C:'www.century21.fr',L:'www.leboncoin.fr'}[source]
  if u.hostname!=host or not re.fullmatch(sites[host],u.path):return
  if re.search(r'viager|enchères|nue.propriété|vente interactive|bail réel solidaire|vendu loué|sous compromis',t+' '+detail,re.I):return
- price=int(one(r'(?<!\d)(\d{2,3} ?\d{3}) *€',t).replace(' ','') or 0)
+ price=int(one(r'(?<!\d)(\d{1,3}(?: \d{3})+|\d{5,}) *€',t).replace(' ','') or 0)
  area=float((one(r'(\d{1,3}(?:[.,]\d+)?) *m(?:²| *2)\b',t) or '0').replace(',','.'))
  rooms=int(one(r'(\d{1,2}) *pi[eè]ces?',t) or one(r'\b[TF](\d)\b',t) or 0)
- if not (50000<=price<=(600000 if kind=='maison' else 300000) and 38<=area<600 and 3<=rooms<=20):return
+ if not (50000<=price and 38<=area<600 and 3<=rooms<=20):return
  row=dict(city=city,cp=cp,price=price,surface=area,rooms=rooms,type=kind,source=source,url='https://'+host+u.path,live=source!=L)
  if pic and approved(pic,photos):row['photo']=pic
  if source==O:
@@ -59,8 +59,10 @@ def parse(src,raw,city,cp,kind):
   pic=urljoin(base,img.get('data-src') or img.get('src') or '') if img else ''
   if pic==base:pic=''
   row=listing(src,urljoin(base,a['href']),t,city,cp,kind,pic,clean(card.get_text(' ',strip=True)))
-  if row:yield row
-def pages(src,towns):
+  if row:
+   row['photos']=[row['photo']] if row.get('photo') else []
+   yield row
+def pages(src,towns,cached):
  rows=[]; good=attempts=0
  base='https://www.orpi.com' if src==O else 'https://www.century21.fr'
  session=requests.Session()
@@ -87,6 +89,25 @@ def pages(src,towns):
      if result or ('c-estate-thumb__infos' if src==O else 'c-the-property-thumbnail-with-content__col-right') in raw:good+=1
      rows.extend(result)
     except requests.RequestException:continue
+  if src==O:
+   todo=[r for r in rows if '--' in r.get('photo','') and r['url'] not in cached]
+   todo.sort(key=lambda r:r['price'])
+   if todo:
+    pos=(int(time.time()//14400)*6)%len(todo)
+    for row in (todo[:6]+(todo[6+pos:]+todo[6:6+pos])[:10]):
+     if not robot.can_fetch(AGENT,row['url']):continue
+     try:
+      time.sleep(max(1,robot.crawl_delay(AGENT) or 0))
+      doc=BeautifulSoup(get(urlsplit(row['url']).path),'html.parser')
+      prefix=row['photo'].split('--')[0]+'--'
+      seen={row['photo'].split('?')[0]}
+      for img in doc.select('img'):
+       u=img.get('data-src') or img.get('src') or ''
+       k=u.split('?')[0]
+       if u.startswith(prefix) and approved(u,photos) and k not in seen:
+        seen.add(k);row['photos'].append(u)
+        if len(seen)>=18:break
+     except requests.RequestException:continue
  except (PermissionError,requests.RequestException):pass
  return src,rows,f'{good}/{len(towns)*2} pages lues' if good else 'Accès indisponible'
 def mailrows(raw,towns):
@@ -129,7 +150,8 @@ def alerts(towns):
  except Exception:return L,[],'Lecture des alertes impossible'
 def collect(d):
  with ThreadPoolExecutor(3) as pool:
-  jobs=[pool.submit(pages,s,d['communes']) for s in (O,C)]+[pool.submit(alerts,d['communes'])]
+  cached={s['url'] for x in d['listings'] if len(x.get('photoSrc') or [])>1 for s in x['sources']}
+  jobs=[pool.submit(pages,s,d['communes'],cached) for s in (O,C)]+[pool.submit(alerts,d['communes'])]
   results=[job.result() for job in jobs]
  status={src:msg for src,_,msg in results}
  rows={x['url']:x for _,entries,_ in results for x in entries}
