@@ -63,6 +63,112 @@ def check(html):
   assert {x['id'] for x in rows if fn(x)}=={i for i,c in articles.items() if k in c}
  print(day,len(rows),len(covers))
  return covers,{(l['id'],a['url']) for l in rows for a in l['sources']}
+# Vue de lecture indépendante. Elle ne contient ni clé principale ni préférences.
+def view_key():
+ import hmac
+ master=base64.urlsafe_b64decode(os.environ['IMMO_KEY'].strip()+'==')
+ return hmac.digest(master,b'immo/partage/catalogue-v1','sha256')
+
+def view_html(html):
+ import mobile,rating
+ prev=mobile.CAP,rating.CAP,mobile.EXCLUDED,rating.EXCLUDED
+ try:
+  mobile.CAP=rating.CAP=200000
+  mobile.EXCLUDED=rating.EXCLUDED=r'(?!)'
+  return filtered_view(html)
+ finally:
+  mobile.CAP,rating.CAP,mobile.EXCLUDED,rating.EXCLUDED=prev
+
+def filtered_view(html):
+ from mobile import hydrate,serialize,mobile
+ from rating import rate
+ from urllib.parse import urlsplit
+ prior,tail=html.split('window.INITIAL=',1)
+ payload,after=tail.split(';window.REGISTRY=',1)
+ original=json.loads(payload)
+ hydrate(html,original)
+ d={k:original[k] for k in ('generatedAt','watchDate','communes','addedToday')}
+ d.update(destination={},searches=[],sources=[],notes={'dvf':'Comparaisons selon les données DVF disponibles.','trajet':'Trajets personnels masqués.'},listings=[],dailyStatus={'Catalogue':'Vue partagée, sans compte'})
+ fields='id title type price priceMax surface land rooms bedrooms floor floors city cp insee district address lat lon locPrecision locRadius locMethod description seller published modified dpe ges energy charges lots coproProcedure year feesTo priceDropped neuf declared profiles priceHigh status lastSeen firstSeen priceHistory events f copro dvf photoCount photoN cover plan area stale locLabel maybeDup watch locFromDistrict linkGone noVisual unchecked'.split()
+ for item in original['listings']:
+  if item['status']!='active':continue
+  l={k:item[k] for k in fields if k in item}
+  if l.get('description'):
+   l['description']=re.sub(r'https?://\S+|[\w.%+-]+@[\w.-]+\.[a-z]{2,}|(?<!\d)(?:(?:\+33|0033)\s*\(?(?:0\)?)?|0)[1-9](?:[. -]?\d{2}){4}(?!\d)','',l['description'],flags=re.I)
+  l['photoSrc']=[p for p in (item.get('photoSrc') or []) if p.startswith('https://') and urlsplit(p).netloc in {'file.bienici.com','lh3.googleusercontent.com','img.leboncoin.fr','img.paruvendu.fr','cdnihddipa.cloudimg.io','cutjhqvjma.cloudimg.io','www.century21.fr'}]
+  l['sources']=[]
+  for s in item['sources']:
+   u=urlsplit(s['url'])
+   if u.scheme!='https' or u.username or u.query or u.fragment or u.netloc.startswith('click.') or not re.fullmatch('[a-z0-9.-]+',u.netloc):continue
+   l['sources'].append(dict(src=s['src'].split(' (')[0],url=s['url'],price=s.get('price') or l['price']))
+  if not l['sources']:
+   l['sources']=[dict(src='Recherche SeLoger',url='https://www.seloger.com/',price=l['price'])]
+   l['imageNote']='Lien personnel retiré, disponibilité à vérifier'
+  d['listings'].append(l)
+ candidates=[]
+ for x in d['listings']:
+  r=rate(x)
+  if r['grade']!='M' and not x.get('maybeDup'):candidates.append(('ABN'.index(r['grade']),-r['score'],x['price'],x['id'],x))
+ for i,(_,__,___,____,l) in enumerate(sorted(candidates)[:10],1):
+  l.update(rankPick=i,pickTitle='Selon le barème ABNM',pickNote='Contrôler le prix, les travaux et les charges.')
+ clean=mobile(prior+'window.INITIAL='+serialize(d)+';window.REGISTRY='+after,d)
+ clean=re.sub(r'^\s*L\.marker\(\[dst\.lat, dst\.lon\].*$', '',clean,flags=re.M)
+ clean=re.sub(r'<div><span class="dot" style="background:#0c1a21[^<]*</span>[^<]+</div>','',clean)
+ clean=re.sub(r'const prompt = `Tu es un chasseur.*','const prompt = `Analyse ce bien sur la base de ses caractéristiques et des ventes disponibles. ${JSON.stringify(facts)}`;',clean)
+ clean=re.sub(r'await sample\(`Acheteur : .*?Compare ces biens','await sample(`Compare ces biens',clean)
+ employer=original['destination']['label'].split()[0]
+ if len(employer)>3:clean=clean.replace(employer,'la destination')
+ clean=clean.replace('du travail*','de trajet*')
+ clean=clean.replace('localStorage.getItem(k)',"localStorage.getItem('partage/'+k)").replace('localStorage.setItem(k,',"localStorage.setItem('partage/'+k,")
+ clean=clean.replace("Object.keys(localStorage)","Object.keys(localStorage).filter(k=>k.startsWith('partage/')).map(k=>k.slice(8))")
+ clean=re.sub(r'budget: [0-9]{6},','budget: 200000,',clean).replace('Repère fixe de sélection','Barème commun. Repère fixe de sélection')
+ clean=re.sub(r'<label[^>]*for="iicloseby"[^>]*>[^<]*</label>','',clean)
+ clean=clean.replace("text: 'Voir l\\'annonce sur ' + srcName(sr.src)","text: (sr.src==='Recherche SeLoger'?'Accès au site · ':'Voir l\\'annonce sur ') + srcName(sr.src)")
+ clean=clean.replace('Sélection recalculée à chaque collecte.','Vue partagée. Les favoris et les notes restent dans ce navigateur.').replace('Trajet 10,','Trajet non partagé (0/10),')
+ assert not re.search(r'click\.by\.seloger|@(?:gmail|outlook|hotmail)\.',clean,re.I)
+ assert original['destination']['label'] not in clean
+ assert not original['destination']['label'].split(',')[0] in clean
+ assert all('trajet' not in x for x in d['listings'])
+ return clean
+def share(html):
+ box=AESGCM(view_key())
+ def seal(obj):
+  iv=os.urandom(12)
+  return iv+box.encrypt(iv,gzip.compress(json.dumps(obj,ensure_ascii=False,separators=(',',':')).encode(),compresslevel=5),None)
+ def unseal(raw):
+  return json.loads(gzip.decompress(box.decrypt(raw[:12],raw[12:],None)))
+ path=site/'partage.bin'
+ packs=[]
+ known=set()
+ if path.exists():
+  try:
+   for name in unseal(path.read_bytes())['packs']:
+    assert re.fullmatch('[0-9a-f]{64}',name)
+    blob=(site/(name+'.bin')).read_bytes()
+    assert digest(blob)==name
+    known.update(unseal(blob))
+    packs.append(name)
+  except Exception:
+   known.clear()
+   packs=[]
+ extra={}
+ def extract(m):
+  name=digest(m[2].encode())
+  if name not in known:extra[name]=m[2]
+  return m[1]+'@@PHOTO'+name+'@@'+m[3]
+ source=view_html(html)
+ body=pattern.sub(extract,source)
+ if extra:
+  blob=seal(extra)
+  name=digest(blob)
+  (site/(name+'.bin')).write_bytes(blob)
+  packs.append(name)
+ assert set(re.findall(r'@@PHOTO([a-f0-9]{64})@@',body))<=known|set(extra)
+ data=dict(html=body,packs=packs,version=(site/'version.txt').read_text().strip())
+ path.write_bytes(seal(data))
+ assert unseal(path.read_bytes())==data
+ print('Vue de lecture contrôlée',body.count('data-immo="'),len(packs))
+
 if __name__=='__main__':
  if sys.argv[1]=='restore':
   Path('work/preferences.json').write_text(json.dumps(read((site/'app.bin').read_bytes())['preferences']))
@@ -74,4 +180,5 @@ if __name__=='__main__':
    old,links=check(unpack()[0])
    assert old.items()<=pics.items() and links<=urls
   pack(html)
+  share(html)
  else:raise ValueError()
